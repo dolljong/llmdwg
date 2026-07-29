@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Deliberately netstandard2.0 with zero package references.
+
+    The script language (expression evaluator + parser) has nothing to do with
+    AutoCAD, so it lives here and can be unit-tested on any runtime with a plain
+    `dotnet test`. The net48 add-in in ../LlmDwg consumes this as a project
+    reference; because there are no NuGet dependencies, nothing is dragged into
+    AutoCAD's AppDomain and there are no binding redirects to get wrong.
+
+    Do not add an AutoCAD reference to this project.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LlmDwg.Core</RootNamespace>
+    <AssemblyName>LlmDwg.Core</AssemblyName>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>LlmDwg.Core.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <!-- ApiKey.Select is exercised from the add-in's test project too, where the
+         DPAPI store that feeds it lives. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>LlmDwg.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,71 @@
+#!/bin/sh
+#
+# Block a commit that would put an API key into the repository.
+#
+# .gitignore matches on filename, so it cannot help with a key pasted into
+# Commands.cs, a README, a test fixture or a captured log. This hook scans the
+# staged *content* instead, which is the only check that catches those.
+#
+# Enabled for a clone with:
+#     git config core.hooksPath tools/hooks
+# (hooks under .git/ are never pushed, so the path is configured rather than the
+# file copied — that way the hook is version-controlled and reviewable.)
+#
+# Bypassable with `git commit --no-verify`, as every local hook is. Treat it as
+# the last chance to catch a mistake, not as the reason it is safe to keep a key
+# in the tree: LlmDwg.Core's ApiKey resolver keeps the real key outside the
+# repository entirely, which is the guarantee that does not depend on tooling.
+
+set -u
+
+. "$(dirname "$0")/patterns.sh"
+
+fail=0
+
+# ── 1. Staged content ───────────────────────────────────────────────────────
+# Added lines only (-U0, leading '+'), so an existing line is not re-reported on
+# every later commit. git diff skips binary blobs on its own.
+hits=$(
+    git diff --cached --no-color -U0 --diff-filter=ACMR |
+    grep -E '^\+' |
+    grep -Ev '^\+\+\+' |
+    grep -E "$SECRET_PATTERN" |
+    head -n 5
+)
+
+if [ -n "$hits" ]; then
+    echo "커밋 차단: 스테이지된 내용에 API 키로 보이는 문자열이 있습니다." >&2
+    echo "" >&2
+    echo "$hits" | redact >&2
+    echo "" >&2
+    fail=1
+fi
+
+# ── 2. Staged filenames ─────────────────────────────────────────────────────
+names=$(
+    git diff --cached --name-only --diff-filter=ACMR |
+    grep -E "$SECRET_NAME_PATTERN" |
+    grep -v '\.example' || true
+)
+
+if [ -n "$names" ]; then
+    echo "커밋 차단: 비밀 파일이 스테이지되었습니다." >&2
+    echo "$names" | sed 's/^/    /' >&2
+    echo "" >&2
+    fail=1
+fi
+
+if [ "$fail" -ne 0 ]; then
+    cat >&2 <<'EOF'
+해결 방법:
+    git restore --staged <파일>          스테이지에서 제거
+    OpenRouter 키는 저장소에 두지 마세요. 다음 중 하나를 씁니다:
+      1) 환경변수  OPENROUTER_API_KEY
+      2) 파일      %APPDATA%\llmdwg\secrets.txt   (저장소 밖이라 커밋 자체가 불가)
+
+정말 의도한 커밋이라면 git commit --no-verify 로 우회할 수 있습니다.
+EOF
+    exit 1
+fi
+
+exit 0

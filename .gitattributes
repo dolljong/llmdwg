@@ -1,0 +1,34 @@
+# Normalise line endings on commit; check out per the rules below.
+* text=auto
+
+# ── Shell scripts must be LF, without exception ─────────────────────────────
+# A fresh clone on Windows has core.autocrlf=true by default. Without these
+# rules, tools/hooks/pre-commit is checked out with CRLF, its shebang becomes
+# "#!/bin/sh\r", and sh fails to start it — the secret-scanning hook stops
+# running and nothing says so. The hook has no file extension, so it needs to be
+# named explicitly.
+tools/hooks/pre-commit text eol=lf
+*.sh                   text eol=lf
+
+# ── Windows-native tooling ──────────────────────────────────────────────────
+*.ps1  text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.sln  text eol=crlf
+
+# ── Source ──────────────────────────────────────────────────────────────────
+*.cs      text
+*.csproj  text
+*.md      text
+*.json    text
+
+# Script fixtures are parsed by LlmDwg.Core, which normalises CRLF itself, but
+# keeping them LF means the diffs stay readable across platforms.
+*.dsl  text eol=lf
+
+# ── Binary ──────────────────────────────────────────────────────────────────
+*.dwg  binary
+*.dwt  binary
+*.dxf  binary
+*.png  binary
+*.pdf  binary

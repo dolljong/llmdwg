@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests for the add-in project, which is net48 because AutoCAD 2024 is.
+
+    Only code with no AutoCAD dependency is exercised here — the OpenRouter
+    client. Anything that touches the AutoCAD API needs AutoCAD's own process to
+    run in, and that is what tools/smoke.ps1 is for.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>LlmDwg.Tests</AssemblyName>
+    <RootNamespace>LlmDwg.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <AcadDir Condition="'$(AcadDir)' == ''">C:\Program Files\Autodesk\AutoCAD 2024\</AcadDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LlmDwg\LlmDwg.csproj" />
+  </ItemGroup>
+
+  <!--
+    The add-in references AutoCAD's Newtonsoft.Json with Private=false, because
+    inside AutoCAD it is already loaded. The test host is not AutoCAD, so the
+    same assembly has to be copied here — the very same file, so the tests run
+    against the exact build the add-in was compiled for.
+  -->
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(AcadDir)Newtonsoft.Json.DLL</HintPath>
+      <Private>true</Private>
+    </Reference>
+
+    <!-- ProtectedData (DPAPI), for the key-store tests. -->
+    <Reference Include="System.Security" />
+
+    <!-- The palette's WPF tree is built and inspected in PaletteControlTests. -->
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+  </ItemGroup>
+
+</Project>

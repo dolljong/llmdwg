@@ -1,0 +1,46 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.2" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LlmDwg.Core\LlmDwg.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    Scripts carried over from esc_dwg (desktop/BMD.txt, desktop/Star.txt),
+    re-saved as UTF-8. They are the regression baseline for the port: whatever
+    else changes, these two must keep parsing cleanly and yielding the same
+    entity counts.
+  -->
+  <ItemGroup>
+    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    The shipped template library, tested from its real source rather than a
+    copy: a template that stops drawing correctly is a product defect, not a
+    fixture drifting out of date.
+  -->
+  <ItemGroup>
+    <None Include="..\..\templates\*.dsl"
+          Link="Templates\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

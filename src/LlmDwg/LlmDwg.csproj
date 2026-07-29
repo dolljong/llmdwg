@@ -1,0 +1,117 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The AutoCAD add-in, loaded with NETLOAD.
+
+    net48 is not a choice: AutoCAD 2024's managed API is built against
+    .NETFramework 4.7 and runs in a .NET Framework AppDomain. (AutoCAD 2025 was
+    the first release on .NET 8 — if this project ever targets 2025+, this is
+    the file that changes.) The .NET 9 SDK can still build net48 given the
+    reference assemblies below, so no separate SDK install is needed.
+
+    Keep this project thin. Anything that does not touch the AutoCAD API belongs
+    in LlmDwg.Core, where it can be unit-tested without launching AutoCAD.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LlmDwg</RootNamespace>
+    <AssemblyName>LlmDwg</AssemblyName>
+    <!--
+      AutoCAD loads the add-in into its own process, so a debug build must not
+      generate a portable PDB it cannot read.
+    -->
+    <DebugType>full</DebugType>
+  </PropertyGroup>
+
+  <!-- Override on the command line for a different install:
+       dotnet build -p:AcadDir="C:\Program Files\Autodesk\AutoCAD 2025\" -->
+  <PropertyGroup>
+    <AcadDir Condition="'$(AcadDir)' == ''">C:\Program Files\Autodesk\AutoCAD 2024\</AcadDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Reference assemblies for net48, so the build does not need the
+         .NET Framework Developer Pack installed. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <!--
+    Private=false is load-bearing, not tidiness. Copying AutoCAD's own
+    assemblies next to the add-in makes NETLOAD resolve a second copy into the
+    AppDomain; every type then exists twice and casts across the boundary fail
+    with errors that name the same type on both sides.
+  -->
+  <ItemGroup>
+    <Reference Include="AcCoreMgd">
+      <HintPath>$(AcadDir)accoremgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AcDbMgd">
+      <HintPath>$(AcadDir)acdbmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AcMgd">
+      <HintPath>$(AcadDir)acmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <!--
+      AutoCAD's own copy, deliberately. It is already loaded in the AppDomain,
+      so referencing it adds no assembly and there is no version to conflict
+      with — which is exactly why the OpenRouter client lives in this project
+      rather than in LlmDwg.Core, whose value is having no dependencies at all.
+    -->
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(AcadDir)Newtonsoft.Json.DLL</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <!-- Part of the .NET Framework; not the NuGet package of the same name. -->
+    <Reference Include="System.Net.Http" />
+
+    <!-- ProtectedData (DPAPI), used to encrypt the stored API key. -->
+    <Reference Include="System.Security" />
+
+    <!--
+      WPF, referenced by hand. <UseWPF> is a .NET Core-era property and does
+      nothing for net48, and getting XAML compilation working in an SDK-style
+      net48 project is more trouble than it is worth for one palette — so the
+      UI in Ui/ is built in code and only the assemblies are needed here.
+    -->
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LlmDwg.Core\LlmDwg.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>LlmDwg.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <!--
+    Ship the built-in template library beside the add-in. TemplateStore looks
+    here first and in %APPDATA%\llmdwg\templates second, so a user's own copy of
+    a template shadows the shipped one without editing a file that the next
+    build would overwrite.
+  -->
+  <ItemGroup>
+    <None Include="..\..\templates\*.dsl"
+          Link="templates\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CheckAcadDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(AcadDir)acmgd.dll')"
+           Text="AutoCAD managed assemblies not found under '$(AcadDir)'. Pass -p:AcadDir=&quot;&lt;install path with trailing backslash&gt;&quot;." />
+  </Target>
+
+</Project>

@@ -1,0 +1,34 @@
+# Build output
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# ── Secrets ─────────────────────────────────────────────────────────────────
+# The OpenRouter key must never enter the working tree at all. LlmDwg.Core's
+# ApiKey resolver reads it from the OPENROUTER_API_KEY environment variable, or
+# from %APPDATA%\llmdwg\secrets.txt — a path outside this repository, so there
+# is nothing here for git to pick up in the first place.
+#
+# The patterns below are the second line of defence, for a key pasted into a
+# file by mistake. They match on filename only, which is why there is a third:
+# tools/hooks/pre-commit scans staged *content* and blocks the commit.
+secrets.txt
+secrets.json
+secrets.*.txt
+*.secret
+.env
+.env.*
+!.env.example
+*.local
+appsettings.local.json
+
+# AutoCAD scratch
+*.dwl
+*.dwl2
+*.bak
+*.sv$
+
+# Packaged bundle output
+dist/
