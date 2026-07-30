@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.EditorInput;
@@ -134,6 +135,15 @@ namespace LlmDwg
             // come back to this thread anyway.
             ed.WriteMessage("\n요청 중… (응답까지 AutoCAD가 멈춘 것처럼 보일 수 있습니다)\n");
 
+            // Progress is buffered rather than written as it arrives. The same
+            // ConfigureAwait(false) that keeps GetResult() from deadlocking also
+            // means every report after the first one runs on a thread pool
+            // thread, and the AutoCAD API may only be called from the thread
+            // that owns the document. Nothing is lost by waiting: this thread is
+            // blocked for the duration, so the messages could never have
+            // appeared live anyway.
+            var progress = new List<string>();
+
             DrawRequestResult result;
             try
             {
@@ -141,20 +151,23 @@ namespace LlmDwg
                 {
                     var agent = new Agent(client, TemplateStore.Load(TemplatePaths.All));
 
-                    // ConfigureAwait(false) throughout Agent and OpenRouterClient
-                    // keeps this from deadlocking on AutoCAD's synchronization
-                    // context.
                     result = agent
-                        .DrawAsync(request, revise ? _lastScript : null, m => ed.WriteMessage("  {0}\n", m))
+                        .DrawAsync(
+                            request,
+                            revise ? _lastScript : null,
+                            m => { lock (progress) { progress.Add(m); } })
                         .GetAwaiter()
                         .GetResult();
                 }
             }
             catch (ChatException e)
             {
+                Flush(ed, progress);
                 ed.WriteMessage("\n요청 실패: {0}\n", e.Message);
                 return;
             }
+
+            Flush(ed, progress);
 
             if (!result.Ok || result.Parsed == null)
             {
@@ -182,6 +195,20 @@ namespace LlmDwg
                 result.ModelCalls);
 
             Commands.DrawParsed(doc, ed, result.Parsed);
+        }
+
+        /// <summary>Write the buffered progress trace, now on the document's thread.</summary>
+        private static void Flush(Editor ed, List<string> messages)
+        {
+            lock (messages)
+            {
+                foreach (string message in messages)
+                {
+                    ed.WriteMessage("  {0}\n", message);
+                }
+
+                messages.Clear();
+            }
         }
     }
 }

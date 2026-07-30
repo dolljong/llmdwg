@@ -19,7 +19,7 @@ using Application = Autodesk.AutoCAD.ApplicationServices.Application;
 namespace LlmDwg.Ui
 {
     /// <summary>
-    /// The palette: ask, review, draw, register.
+    /// The palette: ask, review, draw, load, register.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -45,6 +45,7 @@ namespace LlmDwg.Ui
         private readonly Button _send = new Button { Content = "보내기" };
         private readonly Button _cancel = new Button { Content = "취소", IsEnabled = false };
         private readonly Button _draw = new Button { Content = "작도" };
+        private readonly Button _load = new Button { Content = "라이브러리에서 불러오기" };
         private readonly Button _save = new Button { Content = "라이브러리에 저장" };
         private readonly CheckBox _pickPoint = new CheckBox();
         private readonly Button _keyButton = new Button();
@@ -55,10 +56,13 @@ namespace LlmDwg.Ui
         {
             Content = BuildLayout();
 
-            _send.Click += async (_, __) => await AskAsync().ConfigureAwait(true);
+            _send.Click += async (_, __) => await GuardAsync(AskAsync).ConfigureAwait(true);
             _cancel.Click += (_, __) => _inFlight?.Cancel();
-            _draw.Click += async (_, __) => await DrawCurrentScriptAsync().ConfigureAwait(true);
-            _save.Click += async (_, __) => await SaveAsTemplateAsync().ConfigureAwait(true);
+            _draw.Click += async (_, __) =>
+                await GuardAsync(DrawCurrentScriptAsync).ConfigureAwait(true);
+            _load.Click += (_, __) => Guard(LoadFromLibrary);
+            _save.Click += async (_, __) =>
+                await GuardAsync(SaveAsTemplateAsync).ConfigureAwait(true);
 
             _request.KeyDown += async (_, e) =>
             {
@@ -66,7 +70,7 @@ namespace LlmDwg.Ui
                 if (e.Key == Key.Enter && Keyboard.Modifiers != ModifierKeys.Shift)
                 {
                     e.Handled = true;
-                    await AskAsync().ConfigureAwait(true);
+                    await GuardAsync(AskAsync).ConfigureAwait(true);
                 }
             };
 
@@ -138,16 +142,20 @@ namespace LlmDwg.Ui
             _request.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             Add(grid, _request, 5);
 
-            var buttons = new StackPanel
+            // A WrapPanel, not a StackPanel: five buttons and a checkbox do not
+            // fit the palette's 340px minimum width, and a docked palette is
+            // routinely narrower than that. Wrapping is what keeps the last
+            // button reachable instead of clipped.
+            var buttons = new WrapPanel
             {
                 Orientation = Orientation.Horizontal,
                 Margin = new Thickness(0, 6, 0, 0),
             };
 
-            foreach (Button button in new[] { _send, _cancel, _draw, _save })
+            foreach (Button button in new[] { _send, _cancel, _draw, _load, _save })
             {
                 button.Padding = new Thickness(12, 4, 12, 4);
-                button.Margin = new Thickness(0, 0, 6, 0);
+                button.Margin = new Thickness(0, 0, 6, 4);
                 buttons.Children.Add(button);
             }
 
@@ -192,26 +200,89 @@ namespace LlmDwg.Ui
             }
         }
 
+        /// <remarks>
+        /// <c>ShowModalWindow</c> rather than <c>ShowDialog</c>: the palette is a
+        /// WPF island inside a native AutoCAD frame, so it has no WPF
+        /// <see cref="Window"/> ancestor and <c>Window.GetWindow(this)</c> is
+        /// always null. A dialog with no owner opens behind the AutoCAD frame and
+        /// is missing from the taskbar, while still holding a modal loop — which
+        /// looks exactly like AutoCAD having hung. AutoCAD's own call sets the
+        /// owner to its main window and disables the frame.
+        /// </remarks>
         private void PromptForKey()
         {
-            var dialog = new ApiKeyPrompt { Owner = Window.GetWindow(this) };
-            if (dialog.ShowDialog() == true)
+            var dialog = new ApiKeyPrompt();
+            if (Application.ShowModalWindow(dialog) == true)
             {
                 RefreshStatus();
                 Say("API 키를 저장했습니다.");
             }
         }
 
+        /// <summary>Append a line to the log, from any thread.</summary>
+        /// <remarks>
+        /// The thread check is load-bearing. <see cref="Agent"/> awaits its HTTP
+        /// calls with <c>ConfigureAwait(false)</c> — correct for a library with no
+        /// UI — so every progress report after the first one arrives on a thread
+        /// pool thread. Touching a WPF control from there throws, and the throw
+        /// escapes an async void handler as a fatal AutoCAD error rather than a
+        /// message in this box.
+        /// </remarks>
         private void Say(string message)
         {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.Invoke(() => Say(message));
+                return;
+            }
+
             _log.AppendText(message + Environment.NewLine);
             _log.ScrollToEnd();
         }
+
+        /// <summary>
+        /// Run a click handler so that nothing it throws can reach the CLR
+        /// unhandled.
+        /// </summary>
+        /// <remarks>
+        /// An exception out of an <c>async void</c> event handler has nothing
+        /// above it to catch it: AutoCAD dies with "Unhandled e0434352h
+        /// Exception" — the CLR's own exception code — and the user never learns
+        /// what failed. Every button therefore comes through here.
+        /// </remarks>
+        private async Task GuardAsync(Func<Task> action)
+        {
+            try
+            {
+                await action().ConfigureAwait(true);
+            }
+            catch (System.Exception e)
+            {
+                Report(e);
+            }
+        }
+
+        /// <summary>The synchronous form of <see cref="GuardAsync"/>.</summary>
+        private void Guard(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (System.Exception e)
+            {
+                Report(e);
+            }
+        }
+
+        private void Report(System.Exception e) =>
+            Say("예상하지 못한 오류: " + e.GetType().Name + ": " + e.Message);
 
         private void SetBusy(bool busy)
         {
             _send.IsEnabled = !busy;
             _draw.IsEnabled = !busy;
+            _load.IsEnabled = !busy;
             _save.IsEnabled = !busy;
             _cancel.IsEnabled = busy;
             Mouse.OverrideCursor = busy ? Cursors.Wait : null;
@@ -392,6 +463,57 @@ namespace LlmDwg.Ui
             }
         }
 
+        /// <summary>Load a registered template into the editor.</summary>
+        /// <remarks>
+        /// <para>
+        /// The <c>.dsl</c> source verbatim, not resolved geometry. That is what
+        /// makes this the exact inverse of [라이브러리에 저장], and it keeps every
+        /// downstream path working unchanged: the sizes are changed by editing the
+        /// <c>#param</c> lines and pressing [작도], and a request typed afterwards
+        /// is treated as a revision of what is on screen — so a registered
+        /// template is also the starting point for a variant of it.
+        /// </para>
+        /// <para>
+        /// The store is reloaded on every open rather than cached, so a template
+        /// saved a moment ago is in the list, as is one dropped into
+        /// <c>%APPDATA%\llmdwg\templates</c> by hand.
+        /// </para>
+        /// </remarks>
+        private void LoadFromLibrary()
+        {
+            TemplateStore store = TemplateStore.Load(TemplatePaths.All);
+            var picker = new TemplatePickerPrompt(store, _script.Text.Trim().Length > 0);
+
+            // ShowModalWindow, not ShowDialog — see PromptForKey.
+            if (Application.ShowModalWindow(picker) != true || picker.Selected == null)
+            {
+                return;
+            }
+
+            Template template = picker.Selected;
+            _script.Text = template.Source;
+
+            ScriptParseResult parsed = ScriptParser.Parse(template.Source);
+            ShowErrors(parsed.Errors);
+
+            Say("불러왔습니다: " + template.Id + " (" + template.DisplayName + ")");
+
+            if (parsed.Header.Parameters.Count > 0)
+            {
+                Say("  제원: " + parsed.Header.ParameterNameList() +
+                    " — #param 줄의 숫자를 고친 뒤 [작도] 하세요.");
+            }
+
+            if (parsed.Errors.Count > 0)
+            {
+                Say("  오류 " + parsed.Errors.Count + "개 — 고쳐야 작도할 수 있습니다.");
+            }
+            else
+            {
+                Say("  기본값으로 엔티티 " + parsed.Entities.Count + "개");
+            }
+        }
+
         private async Task SaveAsTemplateAsync()
         {
             string source = _script.Text;
@@ -433,12 +555,9 @@ namespace LlmDwg.Ui
                 return;
             }
 
-            var dialog = new TemplateIdPrompt(parsed.Header.Name)
-            {
-                Owner = Window.GetWindow(this),
-            };
-
-            if (dialog.ShowDialog() != true)
+            // ShowModalWindow, not ShowDialog — see PromptForKey.
+            var dialog = new TemplateIdPrompt(parsed.Header.Name);
+            if (Application.ShowModalWindow(dialog) != true)
             {
                 return;
             }

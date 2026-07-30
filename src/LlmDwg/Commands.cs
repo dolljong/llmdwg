@@ -74,7 +74,7 @@ namespace LlmDwg
 
             ed.WriteMessage("\nllmdwg {0}  (script engine {1})",
                 Version, typeof(ScriptParser).Assembly.GetName().Version);
-            ed.WriteMessage("\n  LLMDWG          : 팔레트 열기 (권장 — 대화·편집·작도·등록)");
+            ed.WriteMessage("\n  LLMDWG          : 팔레트 열기 (권장 — 대화·편집·작도·불러오기·등록)");
             ed.WriteMessage("\n  LLMDWGASK       : 명령행에서 말로 요청해서 작도");
             ed.WriteMessage("\n  LLMDWGREVISE    : 방금 만든 스크립트를 수정");
             ed.WriteMessage("\n  LLMDWGMODEL     : 사용할 모델 확인·변경");
