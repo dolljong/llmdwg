@@ -49,6 +49,7 @@ namespace LlmDwg.Ui
         private readonly Button _save = new Button { Content = "라이브러리에 저장" };
         private readonly CheckBox _pickPoint = new CheckBox();
         private readonly Button _keyButton = new Button();
+        private readonly Button _helpButton = new Button();
 
         private CancellationTokenSource? _inFlight;
 
@@ -98,6 +99,17 @@ namespace LlmDwg.Ui
             _keyButton.Click += (_, __) => PromptForKey();
             DockPanel.SetDock(_keyButton, Dock.Right);
             header.Children.Add(_keyButton);
+
+            // In the header beside [API 키], not in the button row: both are
+            // things you do *about* the palette rather than to the drawing, and
+            // the button row already wraps at the palette's minimum width.
+            _helpButton.Content = "도움말";
+            _helpButton.Padding = new Thickness(8, 1, 8, 1);
+            _helpButton.Margin = new Thickness(6, 0, 0, 0);
+            _helpButton.ToolTip = "쓰는 방법과 스크립트 명령 요약";
+            _helpButton.Click += (_, __) => Guard(ShowHelp);
+            DockPanel.SetDock(_helpButton, Dock.Right);
+            header.Children.Add(_helpButton);
 
             _status.TextWrapping = TextWrapping.Wrap;
             _status.Foreground = Brushes.Gray;
@@ -218,6 +230,15 @@ namespace LlmDwg.Ui
                 Say("API 키를 저장했습니다.");
             }
         }
+
+        /// <summary>Show the usage notes.</summary>
+        /// <remarks>
+        /// Not disabled by <see cref="SetBusy"/>, unlike every other button: it
+        /// reads nothing and changes nothing, and "what does this do?" is a
+        /// question people have precisely while they are waiting for an answer.
+        /// ShowModalWindow rather than ShowDialog — see <see cref="PromptForKey"/>.
+        /// </remarks>
+        private void ShowHelp() => Application.ShowModalWindow(new HelpWindow());
 
         /// <summary>Append a line to the log, from any thread.</summary>
         /// <remarks>

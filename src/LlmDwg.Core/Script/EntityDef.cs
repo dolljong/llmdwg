@@ -230,22 +230,19 @@ namespace LlmDwg.Core.Script
         /// </summary>
         public double Offset { get; }
 
-        /// <summary>True distance between the measured points, regardless of kind.</summary>
-        public double Span =>
-            Math.Sqrt(((P2.X - P1.X) * (P2.X - P1.X)) + ((P2.Y - P1.Y) * (P2.Y - P1.Y)));
-
         /// <summary>
-        /// Text height for this dimension: 4% of what it measures, never below 1.
+        /// True distance between the measured points, regardless of kind.
         /// </summary>
         /// <remarks>
-        /// The grammar deliberately gives hdim/ldim/adim no height argument —
-        /// sizing each dimension from its own span keeps annotation legible
-        /// whether the drawing is 10 units across or 100,000, and is one less
-        /// number for a model to get wrong. Same formula as esc_dwg's
-        /// <c>dimTextHeight</c>, kept here rather than in the backend so both a
-        /// DXF writer and the AutoCAD generator produce identically sized
-        /// dimensions.
+        /// The only quantity a dimension derives, and it is geometry rather than
+        /// presentation: the backend needs it to resolve <see cref="Offset"/>
+        /// into a point perpendicular to an aligned dimension. Text height,
+        /// arrowheads and precision are the drawing's DIMSTYLE to decide — this
+        /// carried a <c>TextHeight</c> of 4% of the span, ported from esc_dwg,
+        /// until it turned out that overriding the style is exactly what a CAD
+        /// tool must not do.
         /// </remarks>
-        public double TextHeight => Math.Max(Span * 0.04, 1d);
+        public double Span =>
+            Math.Sqrt(((P2.X - P1.X) * (P2.X - P1.X)) + ((P2.Y - P1.Y) * (P2.Y - P1.Y)));
     }
 }

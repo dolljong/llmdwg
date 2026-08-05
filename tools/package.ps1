@@ -154,9 +154,22 @@ Get-ChildItem $bundle -Recurse -File |
 
 # ── Install ─────────────────────────────────────────────────────────────────
 if ($Install) {
-    if (Test-Path $installed) { Remove-Item $installed -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
-    Copy-Item $bundle $installRoot -Recurse
+    # Clear the old payload file by file, then copy over the top — rather than
+    # removing the bundle folder and recreating it.
+    #
+    # Autodesk's own AdskAccess services hold directory handles under
+    # ApplicationPlugins, so removing the folder fails with "being used by
+    # another process". Deleting a *file* is not blocked by a handle on the
+    # directory containing it, which is what makes this work. The old
+    # delete-then-copy did the delete depth-first and then threw, leaving the
+    # user with a gutted bundle: the plug-in was uninstalled and not replaced,
+    # and the only clue was an error naming a folder rather than the add-in.
+    if (Test-Path $installed) {
+        Get-ChildItem $installed -Recurse -File | Remove-Item -Force
+    }
+
+    New-Item -ItemType Directory -Force -Path $installed | Out-Null
+    Copy-Item (Join-Path $bundle '*') $installed -Recurse -Force
 
     Write-Host "설치했습니다: $installed" -ForegroundColor Green
     Write-Host 'AutoCAD를 다시 시작하면 자동으로 로드됩니다. LLMDWG 로 팔레트를 여세요.'

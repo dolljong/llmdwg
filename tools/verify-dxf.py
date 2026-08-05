@@ -34,10 +34,15 @@ def load_entities(path):
     entities, current = [], None
     for code, value in pairs[start + 1:end]:
         if code == 0:
-            current = {"type": value, "codes": defaultdict(list)}
+            # `seq` keeps the pairs in file order. XDATA needs it: a dimension
+            # override list interleaves group codes with values, and an integer
+            # variable uses code 1070 for both — so the by-code index below
+            # cannot tell them apart, but the sequence can.
+            current = {"type": value, "codes": defaultdict(list), "seq": []}
             entities.append(current)
         elif current is not None:
             current["codes"][code].append(value)
+            current["seq"].append((code, value))
     return entities, pairs
 
 
@@ -144,19 +149,54 @@ def main(path):
     check("첫 점 x", num(hexagon, 10, 0), 2400)
     check("끝 점 x (첫 점과 달라야 함)", num(hexagon, 10, 5), 2150)
 
-    # ── Dimensions: per-entity overrides, no minted styles ─────────────────
-    dims = [e for e in entities if e["type"] == "DIMENSION"]
+    # ── Dimensions: indistinguishable from ones AutoCAD drew itself ────────
+    #
+    # Annotation belongs to the drawing, so the test is not "we set nothing" but
+    # "we end up with exactly what AutoCAD's own command ends up with". Those
+    # differ: when the dim system variables have been changed away from the
+    # named style — typing DIMSCALE 100 does that, and does not touch the style —
+    # DIMLINEAR stamps the difference onto what it draws. A dimension built
+    # through the API does not, unless it is made to, and then comes out at the
+    # old scale next to a hand-drawn one at the new scale.
+    #
+    # smoke.ps1 draws that control dimension out at x=9000..10000, clear of
+    # everything in the fixture, so it can be told apart by coordinates.
+    all_dims = [e for e in entities if e["type"] == "DIMENSION"]
+    control = [e for e in all_dims if num(e, 10) >= 5000]
+    dims = [e for e in all_dims if num(e, 10) < 5000]
+
     style_names = " ".join(v for c, v in pairs if c == 2)
-    print(f"\nDIMENSION {len(dims)}개")
+    print(f"\nDIMENSION {len(dims)}개 + 대조군(DIMLINEAR) {len(control)}개")
     if len(dims) != 3:
         print(f"  FAIL 치수 개수: {len(dims)} (기대 3)")
         failures.append("dimension count")
     else:
         print("  OK   치수 개수: 3")
-    # esc_dwg had to mint ESC_DIM1..n because DXF keeps text height in the
-    # style. AutoCAD entities carry overrides, so no new style should appear.
+
+    def overrides(entity):
+        """The entity's XDATA, in file order — its dimension style overrides."""
+        for i, (code, _) in enumerate(entity["seq"]):
+            if code == 1001:
+                return entity["seq"][i:]
+        return []
+
+    if len(control) != 1:
+        print(f"  FAIL 대조군 DIMLINEAR 를 찾지 못함 ({len(control)}개)")
+        failures.append("control dimension missing")
+    else:
+        expected = overrides(control[0])
+        mismatched = [e for e in dims if overrides(e) != expected]
+        summary = "없음" if not expected else str([v for c, v in expected if c == 1070])
+        if mismatched:
+            print(f"  FAIL 치수 {len(mismatched)}개가 DIMLINEAR 와 다른 스타일 재지정을 가짐")
+            print(f"       DIMLINEAR: {expected}")
+            print(f"       llmdwg   : {overrides(mismatched[0])}")
+            failures.append("dimension overrides differ from DIMLINEAR")
+        else:
+            print(f"  OK   스타일 재지정이 DIMLINEAR 와 동일 (재지정: {summary})")
+
     if "ESC_DIM" in style_names or "LLMDWG_DIM" in style_names:
-        print("  FAIL 높이마다 DIMSTYLE을 새로 만들고 있음")
+        print("  FAIL 치수용 DIMSTYLE을 새로 만들고 있음")
         failures.append("dimension styles were minted")
     else:
         print("  OK   DIMSTYLE 신규 생성 없음")

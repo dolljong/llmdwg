@@ -140,10 +140,9 @@ Trigonometric functions take RADIANS — use radians(45) to convert from degrees
 - Comments start with #, either on their own line or after a command.
 - Text content must be wrapped in double quotes and cannot itself contain a
   double quote. It must fit on one line.
-- Dimension text height is chosen automatically from the distance measured, so
-  hdim/ldim/adim take no height argument. Do not add one. Because of this,
-  dimensions of very different lengths get very different text sizes — prefer
-  dimensioning a few features of similar magnitude.
+- hdim/ldim/adim take no height, arrow or precision argument, and there is no
+  way to write one. How a dimension is annotated belongs to the drawing's own
+  dimension style. Dimension whatever the reader needs, at any mix of sizes.
 - Offsets are distances, not coordinates: they are measured from the first
   point, not from the origin.
 - Radii, text heights and diameters must be greater than 0.

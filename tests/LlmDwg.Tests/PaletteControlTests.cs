@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using LlmDwg.Core.Script;
 using LlmDwg.Ui;
 using Xunit;
 
@@ -100,6 +101,66 @@ namespace LlmDwg.Tests
             Assert.True(
                 status.Contains("모델") || status.Contains("API 키"),
                 "status said: " + status);
+        }
+
+        /// <summary>
+        /// The header carries the two buttons that are about the palette rather
+        /// than about the drawing.
+        /// </summary>
+        [Fact]
+        public void HeaderCarriesHelpAndKeyButtons()
+        {
+            string[] labels = OnStaThread(() =>
+            {
+                var control = new AgentPaletteControl();
+                var grid = (Grid)control.Content;
+                var header = (DockPanel)grid.Children[0];
+
+                return header.Children.OfType<Button>()
+                    .Select(b => (string)b.Content)
+                    .ToArray();
+            });
+
+            Assert.Contains("도움말", labels);
+            Assert.Contains("API 키", labels);
+        }
+
+        [Fact]
+        public void HelpWindowBuildsItsLayout()
+        {
+            bool built = OnStaThread(() =>
+            {
+                var help = new HelpWindow();
+                var root = Assert.IsType<DockPanel>(help.Content);
+
+                // A scrolling body plus a close button that stays outside it.
+                Assert.Equal(2, root.Children.Count);
+                Assert.Contains(root.Children.OfType<Button>(),
+                    b => (string)b.Content == "닫기");
+                Assert.Single(root.Children.OfType<ScrollViewer>());
+                return true;
+            });
+
+            Assert.True(built);
+        }
+
+        /// <summary>
+        /// The example script in the help has to be a script the parser accepts.
+        /// </summary>
+        /// <remarks>
+        /// It is a copy of the grammar living outside the parser, which is the
+        /// exact thing ScriptSpec warns goes stale. Showing a beginner an example
+        /// that fails the moment they press [작도] is worse than showing none.
+        /// </remarks>
+        [Fact]
+        public void HelpExampleScriptParsesAndDraws()
+        {
+            ScriptParseResult parsed = ScriptParser.Parse(HelpWindow.ExampleScript);
+
+            Assert.Empty(parsed.Errors);
+            // rect, circle, text, hdim.
+            Assert.Equal(4, parsed.Entities.Count);
+            Assert.True(parsed.Ok);
         }
 
         [Fact]

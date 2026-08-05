@@ -68,12 +68,24 @@ try {
     #
     # Two phases: parse BMD.txt (no database writes), then draw AllEntities.txt,
     # which exercises every entity kind the generator knows how to build.
+    #
+    # The bare DIMLINEAR after it is a control, not a stray command. Annotation
+    # is the drawing's to decide, and the only way to show we honour that is to
+    # put a dimension AutoCAD drew itself next to ours and compare what each
+    # ended up carrying. verify-dxf.py picks it out by its coordinates, which is
+    # why they are far away from anything in the fixture.
     # LLMDWGASK reaches the network and bills the user's OpenRouter account, so
     # it is only exercised when no key is configured — where the whole point is
     # that it must refuse cleanly and say how to set one up. With a key present
     # the check is skipped rather than silently spending money.
-    $secretsFile = Join-Path $env:APPDATA 'llmdwg\secrets.txt'
-    $hasKey = (-not [string]::IsNullOrWhiteSpace($env:OPENROUTER_API_KEY)) -or (Test-Path $secretsFile)
+    # Every place ApiKey/ProtectedKeyStore looks, or the skip does not skip:
+    # the palette's [API 키] button writes the DPAPI file, and checking only the
+    # plain-text one let a real request through — billed, and drawing an extra
+    # entity that threw off the model-space counts below.
+    $keyFiles = @('llmdwg\secrets.dat', 'llmdwg\secrets.txt') |
+        ForEach-Object { Join-Path $env:APPDATA $_ }
+    $hasKey = (-not [string]::IsNullOrWhiteSpace($env:OPENROUTER_API_KEY)) -or
+              ($keyFiles | Where-Object { Test-Path $_ }).Count -gt 0
     $askScript = if ($hasKey) { '' } else { "LLMDWGASK`n원 하나" }
 
     # FILEDIA 0 keeps DXFOUT on the command line instead of opening a dialog.
@@ -91,6 +103,10 @@ LLMDWGPARSE
 $bmd
 LLMDWGDRAW
 $all
+DIMLINEAR
+9000,9000
+10000,9000
+9000,8800
 FILEDIA
 0
 DXFOUT
@@ -155,7 +171,7 @@ N
     $deltas = [regex]::Matches($out, '(\d+)\s*->\s*(\d+)') |
         ForEach-Object { [int]$_.Groups[2].Value - [int]$_.Groups[1].Value }
 
-    $expectedDeltas = @(15, 6)
+    $expectedDeltas = @(15, 10)
     if ($deltas.Count -ne $expectedDeltas.Count) {
         $failures += "expected $($expectedDeltas.Count) draws, saw $($deltas.Count)"
     }
@@ -228,7 +244,7 @@ N
     Write-Host '  BMD.txt parsed to 18 line / 3 text / 1 dim' -ForegroundColor Green
     Write-Host '  AllEntities.txt drew 15 entities into model space' -ForegroundColor Green
     if ($python) { Write-Host '  DXF geometry matches (SOLID Z order, text alignment, donut, arc, polygon)' -ForegroundColor Green }
-    Write-Host '  box-culvert template drew 6 entities at B=2500 H=2200' -ForegroundColor Green
+    Write-Host '  box-culvert template drew 10 entities at B=2500 H=2200' -ForegroundColor Green
     Write-Host '  LLMDWGASK / LLMDWGREVISE / LLMDWGMODEL registered' -ForegroundColor Green
     if (-not $hasKey) { Write-Host '  LLMDWGASK refuses cleanly without a key' -ForegroundColor Green }
 }

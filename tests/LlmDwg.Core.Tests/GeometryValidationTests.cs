@@ -45,27 +45,29 @@ public class GeometryValidationTests
 }
 
 /// <summary>
-/// Dimension text sizes itself from what it measures, so hdim/ldim/adim take no
-/// height argument. Shared by every backend — the AutoCAD generator and a DXF
-/// writer must produce the same size for the same span.
+/// A dimension derives one number, and it is geometry: the distance between its
+/// points. Everything about how it is annotated — text height, arrowheads,
+/// precision — comes from the drawing's dimension style, so there is nothing
+/// here to pin about presentation, which is the point.
 /// </summary>
-public class DimensionTextHeightTests
+public class DimensionSpanTests
 {
     private static DimensionDef Dim(double x1, double y1, double x2, double y2) =>
         new(DimensionKind.Aligned, new Point(x1, y1), new Point(x2, y2), 0d);
 
     [Theory]
-    [InlineData(0, 0, 5000, 0, 200)]     // 5000 * 0.04
-    [InlineData(0, 0, 0, 2000, 80)]      // 2000 * 0.04
-    [InlineData(0, 0, 3, 4, 1)]          // span 5 → 0.2, floored at 1
-    [InlineData(0, 0, 100000, 0, 4000)]  // scales with the drawing
-    public void FourPercentOfSpanFlooredAtOne(
+    [InlineData(0, 0, 5000, 0, 5000)]
+    [InlineData(0, 0, 0, 2000, 2000)]
+    [InlineData(0, 0, 3, 4, 5)]
+    [InlineData(0, 0, -3, -4, 5)]
+    public void SpanIsTheTrueDistance(
         double x1, double y1, double x2, double y2, double expected) =>
-        Assert.Equal(expected, Dim(x1, y1, x2, y2).TextHeight, 10);
+        Assert.Equal(expected, Dim(x1, y1, x2, y2).Span, 10);
 
     /// <summary>
-    /// Height follows the true distance even for hdim/ldim, which measure only
-    /// one component of it — matching esc_dwg, where the same hypot feeds both.
+    /// The true distance even for hdim/ldim, which measure only one component
+    /// of it. The backend turns this into the perpendicular direction an
+    /// aligned dimension's offset is applied along.
     /// </summary>
     [Fact]
     public void UsesTrueDistanceNotTheMeasuredComponent()
@@ -73,6 +75,5 @@ public class DimensionTextHeightTests
         var horizontal = new DimensionDef(
             DimensionKind.Horizontal, new Point(0, 0), new Point(3000, 4000), 100);
         Assert.Equal(5000d, horizontal.Span, 10);
-        Assert.Equal(200d, horizontal.TextHeight, 10);
     }
 }

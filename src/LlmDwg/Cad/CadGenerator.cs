@@ -126,6 +126,7 @@ namespace LlmDwg.Cad
                 {
                     modelSpace.AppendEntity(entity);
                     tr.AddNewlyCreatedDBObject(entity, true);
+                    ApplyCurrentDimSettings(db, entity);
                     extents = Union(extents, TryGetExtents(entity));
                 }
 
@@ -294,6 +295,38 @@ namespace LlmDwg.Cad
             return text;
         }
 
+        /// <summary>
+        /// Build a dimension in the drawing's own dimension style.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <b>Nothing about the annotation is set here, deliberately.</b> Text
+        /// height, arrowhead size, extension line gaps and decimal places all
+        /// come from the drawing's current DIMSTYLE, which is where a CAD user's
+        /// drawing standard already lives.
+        /// </para>
+        /// <para>
+        /// This used to override all of them per entity, sized at 4% of what
+        /// each dimension measured. Two things were wrong with that. Dimensions
+        /// this add-in drew looked nothing like the ones drawn by hand beside
+        /// them, and editing DIMSTYLE afterwards — the one place a user expects
+        /// to control annotation — moved every dimension in the drawing except
+        /// these. Per-entity overrides win over the style by design, so the
+        /// setting the user reached for was the one that had no effect.
+        /// </para>
+        /// <para>
+        /// The trade is that a drawing whose style is wrong for its size now
+        /// shows it: stock Standard is 2.5 units of text at DIMSCALE 1, which is
+        /// invisible on a 2,700 mm culvert. That is the better failure — it is
+        /// fixed once in DIMSTYLE, for every dimension in the drawing, instead
+        /// of being papered over on the ones this add-in happens to create.
+        /// </para>
+        /// <para>
+        /// The style id alone is not the whole picture, though — see
+        /// <see cref="ApplyCurrentDimSettings"/>, which finishes the job once the
+        /// entity is in the database.
+        /// </para>
+        /// </remarks>
         private static Dimension BuildDimension(Database db, DimensionDef def)
         {
             Point3d p1 = P3(def.P1);
@@ -308,29 +341,56 @@ namespace LlmDwg.Cad
                     p1, p2, dimLinePoint, string.Empty, db.Dimstyle);
 
             dimension.SetDatabaseDefaults(db);
-            ApplyDimensionSizing(dimension, def.TextHeight);
             return dimension;
         }
 
         /// <summary>
-        /// Size this one dimension from what it measures, overriding the style.
+        /// Adopt the drawing's current dimension variable state, style overrides
+        /// and all.
         /// </summary>
         /// <remarks>
-        /// esc_dwg had to mint a named DIMSTYLE per distinct height, because DXF
-        /// keeps text height in the style rather than on the entity. AutoCAD
-        /// entities carry per-entity overrides, so the whole style cache — and
-        /// the pile of <c>ESC_DIM1..n</c> styles it left in every drawing — goes
-        /// away. Ratios are the ISO-25 defaults restated relative to text height,
-        /// so annotation stays proportional at any drawing scale.
+        /// <para>
+        /// Passing <c>db.Dimstyle</c> to the constructor gets the named style but
+        /// misses everything set on top of it. Typing <c>DIMSCALE 100</c> at the
+        /// command line does not edit the style — it establishes a style
+        /// override, and the number lives in the system variable. DIMLINEAR
+        /// stamps that override onto what it draws; a dimension built through
+        /// the API does not, and comes out at the style's value instead.
+        /// </para>
+        /// <para>
+        /// So a user who changed DIMSCALE and drew again got the old scale, with
+        /// the dimension AutoCAD's own command had just drawn beside it at the
+        /// new one. Copying the current settings across is what makes the two
+        /// indistinguishable — which is the whole contract here, and is checked
+        /// by drawing one of each in tools/smoke.ps1 and comparing.
+        /// </para>
+        /// <para>
+        /// Nothing is chosen here. The values come from the drawing, and only
+        /// the ones already differing from the style are recorded as overrides —
+        /// so with the variables left alone, which is the usual case, the
+        /// dimension carries none at all and a later edit to the style still
+        /// moves it.
+        /// </para>
+        /// <para>
+        /// <b>Must run after the entity is in the database.</b> Called on a
+        /// free-floating dimension the pair silently does nothing — no
+        /// exception, no effect — because there is no resolved style to record
+        /// the difference against. That is why this is not in
+        /// <see cref="BuildDimension"/> with the rest of the construction, and
+        /// why the fix looked like it worked long before it did.
+        /// </para>
         /// </remarks>
-        private static void ApplyDimensionSizing(Dimension dimension, double textHeight)
+        private static void ApplyCurrentDimSettings(Database db, Entity entity)
         {
-            dimension.Dimtxt = textHeight;          // text height
-            dimension.Dimasz = textHeight * 0.6;    // arrowhead
-            dimension.Dimexe = textHeight * 0.5;    // extension past the dim line
-            dimension.Dimexo = textHeight * 0.25;   // gap from the measured point
-            dimension.Dimgap = textHeight * 0.25;   // gap around the text
-            dimension.Dimdec = 0;                   // whole units; drawings are in mm
+            if (!(entity is Dimension dimension))
+            {
+                return;
+            }
+
+            using (DimStyleTableRecord current = db.GetDimstyleData())
+            {
+                dimension.SetDimstyleData(current);
+            }
         }
 
         /// <summary>

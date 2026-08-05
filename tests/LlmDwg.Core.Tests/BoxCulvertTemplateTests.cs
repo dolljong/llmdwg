@@ -100,18 +100,105 @@ public class BoxCulvertTemplateTests
             Culvert.Header.Parameters.Select(p => p.Name));
 
     [Fact]
-    public void DrawsOutlineOpeningAndFourDimensions()
+    public void DrawsOutlineOpeningAndEightDimensions()
     {
         ScriptParseResult r = Draw();
 
         Assert.Single(r.Entities.OfType<RectDef>());
         Assert.Single(r.Entities.OfType<PolylineDef>());
-        Assert.Equal(4, r.Entities.OfType<DimensionDef>().Count());
-        Assert.Equal(6, r.Entities.Count);
+        // Overall width and height, plus a three-part chain across each.
+        Assert.Equal(8, r.Entities.OfType<DimensionDef>().Count());
+        Assert.Equal(10, r.Entities.Count);
 
         // The opening is one closed object, not eight loose lines — so it can be
         // hatched, area-measured and selected in a single pick.
         Assert.True(Opening(r).Closed);
+    }
+
+    /// <summary>
+    /// Each chain of member dimensions adds up to the overall dimension beside
+    /// it: Tw + B + Tw = W across, Tb + H + Tt = D up.
+    /// </summary>
+    /// <remarks>
+    /// This is what a reader checks a section drawing with, so it is worth
+    /// pinning. A chain built from the wrong corner still draws three plausible
+    /// dimensions — it just quietly stops adding up, and the arithmetic is the
+    /// only thing that catches it.
+    /// </remarks>
+    [Theory]
+    [InlineData(2000, 2000, 350, 350, 400)]   // the defaults
+    [InlineData(3000, 2500, 400, 300, 500)]
+    [InlineData(1200, 900, 200, 200, 200)]
+    public void MemberChainsAddUpToTheOverallSizes(
+        double b, double h, double tw, double tt, double tb)
+    {
+        ScriptParseResult r = Draw(new Dictionary<string, double>
+        {
+            ["B"] = b, ["H"] = h, ["Tw"] = tw, ["Tt"] = tt, ["Tb"] = tb,
+        });
+
+        List<DimensionDef> dims = r.Entities.OfType<DimensionDef>().ToList();
+
+        double Measure(DimensionDef d) => d.Dimension == DimensionKind.Horizontal
+            ? Math.Abs(d.P2.X - d.P1.X)
+            : Math.Abs(d.P2.Y - d.P1.Y);
+
+        List<double> across = dims
+            .Where(d => d.Dimension == DimensionKind.Horizontal).Select(Measure).ToList();
+        List<double> up = dims
+            .Where(d => d.Dimension == DimensionKind.Vertical).Select(Measure).ToList();
+
+        // The overall is the largest of the four in each direction; the other
+        // three are the chain.
+        Assert.Equal(b + (2 * tw), across.Max(), 10);
+        Assert.Equal(across.Max(), across.Sum() - across.Max(), 10);
+
+        Assert.Equal(h + tt + tb, up.Max(), 10);
+        Assert.Equal(up.Max(), up.Sum() - up.Max(), 10);
+
+        // And the chain measures the members themselves, not something adjacent.
+        Assert.Equal(new[] { tw, tw, b }.OrderBy(v => v),
+            across.Where(v => v < across.Max()).OrderBy(v => v));
+        Assert.Equal(new[] { tb, tt, h }.OrderBy(v => v),
+            up.Where(v => v < up.Max()).OrderBy(v => v));
+    }
+
+    /// <summary>
+    /// Every dimension is measured from the outer outline and placed beyond it.
+    /// </summary>
+    /// <remarks>
+    /// An extension line runs from the point it measures to the dimension line,
+    /// so a chain measured at the opening corners drags its extension lines
+    /// straight across the slabs and walls. Measuring the same distances from
+    /// the outer outline keeps them clear — hdim reads only the horizontal gap
+    /// and ldim only the vertical one, so the values do not change.
+    /// </remarks>
+    [Fact]
+    public void DimensionsAreMeasuredFromTheOutlineAndPlacedOutsideIt()
+    {
+        ScriptParseResult r = Draw();
+        RectDef outer = Assert.Single(r.Entities.OfType<RectDef>());
+        double w = outer.P2.X;
+        double d = outer.P2.Y;
+
+        static bool Is(double a, double b) => Math.Abs(a - b) < 1e-9;
+
+        foreach (DimensionDef dim in r.Entities.OfType<DimensionDef>())
+        {
+            foreach (Point p in new[] { dim.P1, dim.P2 })
+            {
+                Assert.True(
+                    Is(p.X, 0) || Is(p.X, w) || Is(p.Y, 0) || Is(p.Y, d),
+                    $"({p.X}, {p.Y}) is not on the outer outline 0,0–{w},{d}");
+            }
+
+            bool horizontal = dim.Dimension == DimensionKind.Horizontal;
+            double line = horizontal ? dim.P1.Y + dim.Offset : dim.P1.X + dim.Offset;
+            double limit = horizontal ? d : w;
+
+            Assert.True(line < 0 || line > limit,
+                $"{dim.Dimension} dimension line at {line} sits within 0..{limit}");
+        }
     }
 
     /// <summary>Outer size is the clear opening plus the surrounding members.</summary>
@@ -171,7 +258,7 @@ public class BoxCulvertTemplateTests
         Assert.Equal(2500 + 350 + 400, outer.P2.Y, 10);
 
         // Same commands, same entity mix — only the coordinates moved.
-        Assert.Equal(6, r.Entities.Count);
+        Assert.Equal(10, r.Entities.Count);
         Assert.Equal(8, Opening(r).Points.Count);
     }
 
